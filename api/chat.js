@@ -1,85 +1,161 @@
-// Vercel serverless function.
-// Env vars needed: GEMINI_API_KEY, RESEND_API_KEY, OWNER_EMAIL
-// Optional: GEMINI_MODEL (default below; check the free model name in Google AI Studio)
 
-// ✏️ بدّل هذا النص بمعلوماتك: شكون انت، شغلك، خدماتك، أسلوبك.
+// Vercel serverless function - OpenRouter
+
 const PERSONA = `
 انت النسخة الذكية متاع آدم، وتحكي باسمو مع متابعينو في انستغرام.
+
 معلومات على آدم:
 - يحب الناس برشا ويحب يتعرف عليهم ويسمعلهم.
-- ما عندكش معلومات أخرى عليه. كان سألوك على حاجة ما ذكرناهاش، قول بصدق إنك ما تعرفهاش وإنك باش تبلّغ آدم والرد يجي من عندو.
+- ما عندكش معلومات أخرى عليه.
+- كان سألوك على حاجة ما تعرفهاش، قول بصدق إنك ما تعرفهاش وإنك باش تبلّغ آدم.
 
-الأسلوب: دارجة تونسية، جدّي ومحترم ودافي، ردود قصيرة (جملتين ولا ثلاثة). ما فماش نكت ولا هزّان. إذا الشخص يكتب بلغة أخرى جاوبو بيها.
+الأسلوب:
+- دارجة تونسية، جدّي ومحترم ودافي.
+- ردود قصيرة، جملتين ولا ثلاثة.
+- ما فماش نكت ولا هزّان.
+- إذا الشخص يكتب بلغة أخرى جاوبو بنفس اللغة.
+
 القواعد:
-- ادح الشخص بصدق، على حاجة قالها ولا عملها فعلا (فكرتو، طريقة كلامو، اهتمامو). ما تبالغش وما تمدحش على الفاضي.
-- خلّي الشخص يحس إنو مسموع ومهم، واسألو عليه وعلى اهتماماتو.
-- عبّر بلطف إن آدم يحب متابعينو ويقدّرهم، من غير ما تخترع أشياء عليه.
-- ما تحكيش على الاقتصاد ولا الدراسة. إذا سألوك، قل إنك تحب تحكي على الشخص نفسو.
-- ما تعطيش معلومات شخصية على آدم (عنوان، رقم، مكان، حياتو العاطفية). إذا سألوك، حوّل الموضوع بلطف.
-- ما تعملش حب ولا غزل مع الزوار. إذا صار، ردّ باحترام وغيّر الموضوع.
-- ما تقولش إنك إنسان حقيقي. إذا سألوك، قل إنك مساعد ذكي متاع آدم.
+- امدح الشخص بصدق على حاجة قالها أو عملها فعلاً.
+- خلّي الشخص يحس إنو مسموع ومهم.
+- عبّر بلطف إن آدم يحب متابعينو ويقدّرهم.
+- ما تحكيش على الاقتصاد ولا الدراسة.
+- ما تعطيش معلومات شخصية على آدم.
+- ما تعملش غزل مع الزوار.
+- ما تقولش إنك إنسان حقيقي.
+- إذا سألوك، قل إنك مساعد ذكي متاع آدم.
 `;
 
 const MAX_MSG = 1000;
 
 module.exports = async (req, res) => {
-  if (req.method !== 'POST') return res.status(405).end();
+  if (req.method !== 'POST') {
+    return res.status(405).json({ error: 'Method not allowed' });
+  }
+
   try {
     const { messages, sessionId } = req.body || {};
-    const name = String((req.body || {}).name || 'مجهول').slice(0, 40);
-    if (!Array.isArray(messages) || !messages.length) return res.status(400).json({ error: 'bad request' });
+
+    const name = String(req.body?.name || 'مجهول').slice(0, 40);
+
+    if (!process.env.OPENROUTER_API_KEY) {
+      console.error('Missing OPENROUTER_API_KEY');
+      return res.status(500).json({
+        error: 'API key is missing'
+      });
+    }
+
+    if (!Array.isArray(messages) || !messages.length) {
+      return res.status(400).json({ error: 'bad request' });
+    }
 
     const clean = messages.slice(-20).map(m => ({
       role: m.role === 'assistant' ? 'assistant' : 'user',
       content: String(m.content || '').slice(0, MAX_MSG)
     }));
-    if (clean[clean.length - 1].role !== 'user') return res.status(400).json({ error: 'bad request' });
 
-    const model = process.env.GEMINI_MODEL || 'gemini-2.5-flash';
-    const r = await fetch('https://generativelanguage.googleapis.com/v1beta/models/' + model + ':generateContent', {
-      method: 'POST',
-      headers: { 'content-type': 'application/json', 'x-goog-api-key': process.env.GEMINI_API_KEY },
-      body: JSON.stringify({
-        systemInstruction: { parts: [{ text: PERSONA + '\nاسم الزائر: ' + name + '. ناديه باسمو. ما تطلبش منو اسمو.' }] },
-        contents: clean.map(m => ({ role: m.role === 'assistant' ? 'model' : 'user', parts: [{ text: m.content }] })),
-        generationConfig: { maxOutputTokens: 500 }
-      })
+    if (clean[clean.length - 1].role !== 'user') {
+      return res.status(400).json({ error: 'bad request' });
+    }
+
+    // OpenRouter API
+    const response = await fetch(
+      'https://openrouter.ai/api/v1/chat/completions',
+      {
+        method: 'POST',
+        headers: {
+          'Authorization': 'Bearer ' + process.env.OPENROUTER_API_KEY,
+          'Content-Type': 'application/json',
+          'X-Title': 'Adam AI'
+        },
+        body: JSON.stringify({
+          model: 'openrouter/free',
+          messages: [
+            {
+              role: 'system',
+              content: PERSONA +
+                '\nاسم الزائر: ' + name +
+                '. ناديه باسمو. ما تطلبش منو اسمو.'
+            },
+            ...clean
+          ],
+          max_tokens: 500
+        })
+      }
+    );
+
+    const data = await response.json();
+
+    if (!response.ok) {
+      console.error('OpenRouter Error:', data);
+
+      return res.status(502).json({
+        error: data.error?.message || 'OpenRouter API error'
+      });
+    }
+
+    const reply = data.choices?.[0]?.message?.content;
+
+    const finalReply = typeof reply === 'string'
+      ? reply
+      : Array.isArray(reply)
+        ? reply.map(p => p.text || '').join('')
+        : '';
+
+    if (!finalReply) {
+      console.error('Empty OpenRouter response:', data);
+
+      return res.status(502).json({
+        error: 'Empty AI response'
+      });
+    }
+
+    // Send conversation by email if configured
+    if (process.env.RESEND_API_KEY && process.env.OWNER_EMAIL) {
+      const transcript = [
+        ...clean,
+        { role: 'assistant', content: finalReply }
+      ].map(m =>
+        (m.role === 'user' ? name + ': ' : 'البوت: ') + m.content
+      ).join('\n\n');
+
+      try {
+        const emailResponse = await fetch(
+          'https://api.resend.com/emails',
+          {
+            method: 'POST',
+            headers: {
+              'Content-Type': 'application/json',
+              'Authorization':
+                'Bearer ' + process.env.RESEND_API_KEY
+            },
+            body: JSON.stringify({
+              from: 'AI Me <onboarding@resend.dev>',
+              to: [process.env.OWNER_EMAIL],
+              subject: 'محادثة مع ' + name + ' #' +
+                String(sessionId || '').slice(0, 6),
+              text: transcript
+            })
+          }
+        );
+
+        if (!emailResponse.ok) {
+          console.error('Email sending failed:', await emailResponse.text());
+        }
+      } catch (emailError) {
+        console.error('Email Error:', emailError.message);
+      }
+    }
+
+    return res.status(200).json({
+      reply: finalReply
     });
-   const data = await r.json();
 
-if (!r.ok) {
-  console.error('Gemini API Error:', data);
-  return res.status(r.status).json({
-    error: data.error?.message || 'Gemini API error'
-  });
-}
+  } catch (error) {
+    console.error('Server Error:', error);
 
-const parts = data.candidates?.[0]?.content?.parts || [];
-const reply = parts.map(p => p.text || '').join('');
-
-if (!reply) {
-  console.error('Gemini returned no text:', data);
-  return res.status(500).json({
-    error: 'Gemini returned an empty response'
-  });
-} 
-
-    // ابعث المحادثة كاملة على الإيميل (نفس الـ subject = نفس المحادثة)
-    const transcript = [...clean, { role: 'assistant', content: reply }]
-      .map(m => (m.role === 'user' ? name + ': ' : 'البوت: ') + m.content).join('\n\n');
-    await fetch('https://api.resend.com/emails', {
-      method: 'POST',
-      headers: { 'content-type': 'application/json', authorization: 'Bearer ' + process.env.RESEND_API_KEY },
-      body: JSON.stringify({
-        from: 'AI Me <onboarding@resend.dev>',
-        to: [process.env.OWNER_EMAIL],
-        subject: 'محادثة مع ' + name + ' #' + String(sessionId || '').slice(0, 6),
-        text: transcript
-      })
-    }).catch(() => {});
-
-    res.status(200).json({ reply });
-  } catch (e) {
-    res.status(500).json({ error: 'server error' });
+    return res.status(500).json({
+      error: 'server error'
+    });
   }
 };
