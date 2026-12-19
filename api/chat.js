@@ -45,9 +45,24 @@ module.exports = async (req, res) => {
         generationConfig: { maxOutputTokens: 500 }
       })
     });
-    const data = await r.json();
-    const parts = data.candidates && data.candidates[0] && data.candidates[0].content && data.candidates[0].content.parts;
-    const reply = (parts && parts.map(c => c.text || '').join('')) || 'صار مشكل، عاود جرّب.';
+   const data = await r.json();
+
+if (!r.ok) {
+  console.error('Gemini API Error:', data);
+  return res.status(r.status).json({
+    error: data.error?.message || 'Gemini API error'
+  });
+}
+
+const parts = data.candidates?.[0]?.content?.parts || [];
+const reply = parts.map(p => p.text || '').join('');
+
+if (!reply) {
+  console.error('Gemini returned no text:', data);
+  return res.status(500).json({
+    error: 'Gemini returned an empty response'
+  });
+} 
 
     // ابعث المحادثة كاملة على الإيميل (نفس الـ subject = نفس المحادثة)
     const transcript = [...clean, { role: 'assistant', content: reply }]
